@@ -54,9 +54,17 @@ jobs:
           pip install -q 'modal==1.7.0'
           export MODAL_TOKEN_ID=$(jq -r .token_id "$RUNNER_TEMP/ask.json")
           export MODAL_TOKEN_SECRET=$(jq -r .token_secret "$RUNNER_TEMP/ask.json")
-          jq '{OWEN_KEY: .hook_key}' "$RUNNER_TEMP/ask.json" > "$RUNNER_TEMP/door.json"
-          ( modal secret create gateshq-owen --from-json "$RUNNER_TEMP/door.json" --force && modal deploy owen.py ) 2>&1 | tee "$RUNNER_TEMP/deploy.log"
-          rm -f "$RUNNER_TEMP/door.json"
+          # the door's secret is made again only for a newly linked token (wanted), and the key's fingerprint goes into the
+          # door's image so that change always deploys for real (Dec 9 2026: a code-only deploy re-made the secret, Modal
+          # skipped the deploy as "no changes", and the live door was left on a deleted secret: every call 404)
+          export OWEN_DOOR=$(jq -r .hook_key "$RUNNER_TEMP/ask.json" | sha256sum | cut -c1-12)
+          modal secret list > "$RUNNER_TEMP/secrets.txt" 2>/dev/null || true
+          if [ "$(jq -r '.wanted // false' "$RUNNER_TEMP/ask.json")" = "true" ] || ! grep -q 'gateshq-owen' "$RUNNER_TEMP/secrets.txt"; then
+            jq '{OWEN_KEY: .hook_key}' "$RUNNER_TEMP/ask.json" > "$RUNNER_TEMP/door.json"
+            modal secret create gateshq-owen --from-json "$RUNNER_TEMP/door.json" --force 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+            rm -f "$RUNNER_TEMP/door.json"
+          fi
+          modal deploy owen.py 2>&1 | tee -a "$RUNNER_TEMP/deploy.log"
           URL=$(python -c "import modal; print(modal.Function.from_name('gateshq-owen', 'web').get_web_url())")
           curl -fsS --retry 5 --retry-delay 10 --retry-all-errors "$URL/health" | tee "$RUNNER_TEMP/health.json"
           V=$(jq -r .v "$RUNNER_TEMP/health.json")

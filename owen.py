@@ -29,7 +29,7 @@ import subprocess
 import modal
 
 APP = "gateshq-owen"
-V = "2026-12-07.1"
+V = "2026-12-09.1"
 IMAGE = "pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel"   # the same image RunPod and Vast run (brain/src/pod.js IMAGE)
 GPU = "A100-80GB"
 CPU, MEM_MB = 4, 24 * 1024
@@ -40,7 +40,11 @@ app = modal.App(APP)
 gpu_image = (modal.Image.from_registry(IMAGE)
              .apt_install("curl", "git", "zstd", "cmake")
              .pip_install("nbconvert", "ipykernel", "nbformat"))
-web_image = modal.Image.debian_slim(python_version="3.12").pip_install("fastapi[standard]")
+# OWEN_DOOR: the first 12 hex of the door key's SHA-256, set by modal.yml at deploy (never the key). A new key changes
+# the image, so Modal really redeploys the door onto the new secret (Dec 9 2026: a deploy re-made the secret, Modal
+# skipped the deploy as "no changes", and the live door was left on a secret that no longer existed).
+web_image = (modal.Image.debian_slim(python_version="3.12").pip_install("fastapi[standard]")
+             .env({"OWEN_DOOR": os.environ.get("OWEN_DOOR", "")[:12]}))
 door_key = modal.Secret.from_name("gateshq-owen")
 
 # what Gates HQ 2 may set for a run: the helper's own variables, nothing else
